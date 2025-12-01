@@ -482,3 +482,283 @@ void loop() {
         }
     }
 }
+
+
+
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Control IoT ESP32</title>
+    <!-- Carga de Tailwind CSS para garantizar estilos -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700;800&display=swap" rel="stylesheet">
+    <style>
+        body {
+            font-family: 'Inter', sans-serif;
+            background-color: #f3f4f6;
+        }
+        /* Estilo para simular el efecto de touch/click en botones */
+        .btn-control:active {
+            transform: scale(0.98);
+        }
+        .status-badge {
+            transition: all 0.3s ease;
+        }
+    </style>
+</head>
+<body class="min-h-screen p-4 sm:p-8">
+
+    <div id="app" class="max-w-4xl mx-auto">
+        <header class="text-center mb-10">
+            <h1 class="text-3xl sm:text-4xl font-extrabold text-gray-800">Panel de Control Domótico ESP32</h1>
+            <p id="status-info" class="text-sm text-gray-500 mt-2">
+                IP: <span id="api-ip">192.168.34.133</span> | Estado: <span id="connection-status" class="font-semibold">Conectando...</span>
+            </p>
+        </header>
+
+        <!-- Mensajes de Alerta/Estado -->
+        <div id="message-box" class="mb-6 p-3 rounded-lg text-center font-medium opacity-0 transition-opacity duration-300" role="alert"></div>
+
+        <!-- Sección de Métricas -->
+        <section id="metrics" class="mb-10">
+            <h2 class="text-2xl font-bold text-gray-800 mb-5 border-b pb-2">Métricas en Vivo</h2>
+            
+            <div class="grid grid-cols-1 md:grid-cols-3 gap-6">
+
+                <!-- Tarjeta de Temperatura -->
+                <div class="bg-white p-6 rounded-xl shadow-lg border-t-4 border-indigo-500">
+                    <p class="text-sm text-gray-500 font-medium">Temperatura DHT22</p>
+                    <p class="text-5xl font-extrabold text-indigo-600 mt-1">
+                        <span id="temp-value">--</span>
+                        <span class="text-2xl font-normal text-gray-500">°C</span>
+                    </p>
+                    <p class="text-xs mt-3 text-gray-400">Lectura simulada o actual del sensor.</p>
+                </div>
+
+                <!-- Tarjeta de Calefacción/Luz -->
+                <div class="bg-white p-6 rounded-xl shadow-lg border-t-4 border-red-500">
+                    <p class="text-sm text-gray-500 font-medium">Calefacción / Luz (GPIO 27)</p>
+                    <p class="text-xl font-bold mt-2">Estado:</p>
+                    <div id="led-status-badge" class="status-badge mt-1 py-1 px-3 rounded-full text-white font-bold text-sm inline-block">
+                        APAGADO
+                    </div>
+                </div>
+
+                <!-- Tarjeta de Motor/Extractor -->
+                <div class="bg-white p-6 rounded-xl shadow-lg border-t-4 border-green-500">
+                    <p class="text-sm text-gray-500 font-medium">Motor / Extractor (GPIO 26)</p>
+                    <p class="text-xl font-bold mt-2">Estado:</p>
+                    <div id="motor-status-badge" class="status-badge mt-1 py-1 px-3 rounded-full text-white font-bold text-sm inline-block">
+                        APAGADO
+                    </div>
+                </div>
+
+            </div>
+        </section>
+
+        <!-- Sección de Controles Manuales -->
+        <section id="controls">
+            <h2 class="text-2xl font-bold text-gray-800 mb-5 border-b pb-2">Control Manual (Override)</h2>
+
+            <!-- Grupo de Control: Calefacción/Luz -->
+            <div class="bg-white p-6 rounded-xl shadow-lg mb-6 border border-red-100">
+                <p class="text-lg font-semibold text-red-600 mb-3">Calefacción/Luz (GPIO 27)</p>
+                <div class="flex space-x-4">
+                    <button onclick="handleControl('LED_PIN', 'ON')" class="btn-control flex-1 py-3 bg-red-600 hover:bg-red-700 text-white font-bold rounded-lg shadow-md transition duration-150">
+                        ENCENDER (ON)
+                    </button>
+                    <button onclick="handleControl('LED_PIN', 'OFF')" class="btn-control flex-1 py-3 bg-gray-500 hover:bg-gray-600 text-white font-bold rounded-lg shadow-md transition duration-150">
+                        APAGAR (OFF)
+                    </button>
+                </div>
+            </div>
+
+            <!-- Grupo de Control: Motor/Extractor -->
+            <div class="bg-white p-6 rounded-xl shadow-lg border border-green-100">
+                <p class="text-lg font-semibold text-green-600 mb-3">Motor/Extractor (GPIO 26)</p>
+                <div class="flex space-x-4">
+                    <button onclick="handleControl('MOTOR_PIN', 'ON')" class="btn-control flex-1 py-3 bg-green-600 hover:bg-green-700 text-white font-bold rounded-lg shadow-md transition duration-150">
+                        ENCENDER (ON)
+                    </button>
+                    <button onclick="handleControl('MOTOR_PIN', 'OFF')" class="btn-control flex-1 py-3 bg-gray-500 hover:bg-gray-600 text-white font-bold rounded-lg shadow-md transition duration-150">
+                        APAGAR (OFF)
+                    </button>
+                </div>
+            </div>
+
+        </section>
+    </div>
+
+    <script>
+        // Configuración
+        const API_IP_ADDRESS = '192.168.4.1'; // ¡REEMPLAZAR con la IP real de tu ESP32!
+        const FETCH_INTERVAL = 5000; // 5 segundos
+        
+        // --- Referencias del DOM ---
+        const tempValueEl = document.getElementById('temp-value');
+        const ledBadgeEl = document.getElementById('led-status-badge');
+        const motorBadgeEl = document.getElementById('motor-status-badge');
+        const connectionStatusEl = document.getElementById('connection-status');
+        const messageBoxEl = document.getElementById('message-box');
+        const apiIpEl = document.getElementById('api-ip');
+
+        // Establecer la IP en la UI
+        apiIpEl.textContent = API_IP_ADDRESS;
+
+        // Objeto para simular el estado del ESP32
+        let simulatedState = {
+            temperature: 25.5,
+            led_status: 'OFF',
+            motor_status: 'OFF'
+        };
+
+        /**
+         * Muestra un mensaje en la caja de alerta
+         * @param {string} msg - El mensaje a mostrar
+         * @param {string} type - 'success' o 'error'
+         */
+        function showMessage(msg, type = 'info') {
+            let bgColor = 'bg-blue-100 text-blue-800';
+            if (type === 'success') bgColor = 'bg-green-100 text-green-800';
+            if (type === 'error') bgColor = 'bg-red-100 text-red-800';
+
+            messageBoxEl.className = `mb-6 p-3 rounded-lg text-center font-medium transition-opacity duration-300 ${bgColor}`;
+            messageBoxEl.textContent = msg;
+            messageBoxEl.style.opacity = 1;
+
+            setTimeout(() => {
+                messageBoxEl.style.opacity = 0;
+            }, 4000);
+        }
+
+        /**
+         * Actualiza el estado visual de un pin (LED o Motor)
+         * @param {HTMLElement} badgeEl - Elemento del badge (ej: ledBadgeEl)
+         * @param {string} status - 'ON' o 'OFF'
+         * @param {string} onColor - Clase Tailwind para ON
+         * @param {string} offColor - Clase Tailwind para OFF
+         */
+        function updateStatusUI(badgeEl, status, onColor, offColor) {
+            badgeEl.textContent = status === 'ON' ? 'ENCENDIDO' : 'APAGADO';
+            
+            // Reemplaza las clases de color
+            badgeEl.className = badgeEl.className.replace(/bg-[\w-]+|text-[\w-]+/g, '').trim();
+            badgeEl.classList.add(status === 'ON' ? onColor : offColor);
+            badgeEl.classList.add('py-1', 'px-3', 'rounded-full', 'text-white', 'font-bold', 'text-sm', 'inline-block', 'status-badge');
+        }
+
+        /**
+         * Función que simularía la llamada HTTP real para enviar un comando.
+         */
+        async function sendControlCommand(pin, action) {
+            const endpoint = `http://${API_IP_ADDRESS}/control?pin=${pin}&action=${action}`;
+            console.log(`[COMANDO] Enviando: ${endpoint}`);
+
+            try {
+                // Descomentar para producción con ESP32 real:
+                // await fetch(endpoint, { method: 'POST' });
+
+                // SIMULACIÓN DE ÉXITO: Actualiza el estado local
+                if (pin === 'LED_PIN') {
+                    simulatedState.led_status = action;
+                } else if (pin === 'MOTOR_PIN') {
+                    simulatedState.motor_status = action;
+                }
+                showMessage(`Comando '${action}' enviado a ${pin} (Simulado).`, 'success');
+                updateUI(simulatedState); // Actualiza la UI inmediatamente
+                return true;
+
+            } catch (error) {
+                console.error(`Error al enviar comando a ${pin}:`, error);
+                showMessage(`Error de conexión con el ESP32. Revisa la IP y la consola.`, 'error');
+                return false;
+            }
+        }
+
+        /**
+         * Función que simularía la llamada HTTP para obtener el estado.
+         */
+        async function fetchData() {
+            const statusEndpoint = `http://${API_IP_ADDRESS}/status`;
+
+            try {
+                connectionStatusEl.textContent = 'Conectado';
+                connectionStatusEl.classList.remove('text-red-500');
+                connectionStatusEl.classList.add('text-green-500');
+                
+                // Descomentar para producción con ESP32 real:
+                // const response = await fetch(statusEndpoint);
+                // const data = await response.json();
+                // return data;
+
+                // SIMULACIÓN: Simular cambio de temperatura y lógica de control
+                simulatedState.temperature += (Math.random() - 0.5) * 0.2;
+                simulatedState.temperature = parseFloat(simulatedState.temperature.toFixed(1));
+
+                // Lógica de control local simulada (para reflejar el código del ESP32)
+                if (simulatedState.temperature <= 20.0) {
+                    simulatedState.led_status = 'ON'; // Encender calentador
+                } else if (simulatedState.temperature > 22.0) {
+                    simulatedState.led_status = 'OFF'; // Apagar calentador
+                }
+
+                if (simulatedState.temperature >= 30.0) {
+                    simulatedState.motor_status = 'ON'; // Encender motor
+                } else if (simulatedState.temperature < 28.0) {
+                    simulatedState.motor_status = 'OFF'; // Apagar motor
+                }
+
+                return simulatedState;
+
+            } catch (error) {
+                console.error('Error al obtener datos:', error);
+                connectionStatusEl.textContent = 'ERROR';
+                connectionStatusEl.classList.remove('text-green-500');
+                connectionStatusEl.classList.add('text-red-500');
+                return null;
+            }
+        }
+
+        /**
+         * Actualiza todos los elementos de la interfaz de usuario.
+         * @param {Object} data - Datos de estado del ESP32
+         */
+        function updateUI(data) {
+            if (!data) return;
+
+            tempValueEl.textContent = data.temperature.toFixed(1);
+            
+            // Actualizar estado de Calefacción/Luz
+            updateStatusUI(ledBadgeEl, data.led_status, 'bg-red-500', 'bg-gray-400');
+
+            // Actualizar estado de Motor/Extractor
+            updateStatusUI(motorBadgeEl, data.motor_status, 'bg-green-500', 'bg-gray-400');
+        }
+
+        /**
+         * Manejador de clic para los botones de control.
+         */
+        function handleControl(pin, action) {
+            sendControlCommand(pin, action);
+        }
+
+        /**
+         * Bucle principal para la obtención periódica de datos.
+         */
+        async function mainLoop() {
+            const data = await fetchData();
+            updateUI(data);
+        }
+
+        // --- Inicio de la aplicación ---
+        window.onload = function() {
+            // Carga inicial y bucle periódico
+            mainLoop();
+            setInterval(mainLoop, FETCH_INTERVAL);
+        };
+    </script>
+
+</body>
+</html>
